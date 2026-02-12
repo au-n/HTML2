@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>信号機トラッカー</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+
+        .control-panel {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            padding: 16px;
+            z-index: 1000;
+            min-width: 320px;
+            max-width: 90vw;
+        }
+
+        .status-indicator {
+            display: flex;
+            justify-content: space-around;
+            margin-bottom: 12px;
+        }
+
+        .status-btn {
+            width: 70px;
+            height: 70px;
+            border-radius: 50%;
+            border: 3px solid #ddd;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+        }
+
+        .status-btn.green {
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+        }
+
+        .status-btn.yellow {
+            background: linear-gradient(135deg, #fbbf24, #f59e0b);
+        }
+
+        .status-btn.red {
+            background: linear-gradient(135deg, #f87171, #ef4444);
+        }
+
+        .status-btn:active {
+            transform: scale(0.95);
+        }
+
+        .mode-switch {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .mode-btn {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid #e5e7eb;
+            background: white;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .mode-btn.active {
+            background: #3b82f6;
+            color: white;
+            border-color: #3b82f6;
+        }
+
+        .info-text {
+            text-align: center;
+            font-size: 13px;
+            color: #6b7280;
+            margin-top: 8px;
+        }
+
+        .gps-status {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .gps-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ef4444;
+        }
+
+        .gps-indicator.active {
+            background: #22c55e;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .light-marker {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 3px solid white;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            color: white;
+            font-size: 12px;
+        }
+
+        .light-marker.green { background: #22c55e; }
+        .light-marker.yellow { background: #f59e0b; }
+        .light-marker.red { background: #ef4444; }
+        .light-marker.unknown { background: #9ca3af; }
+
+        .menu-btn {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: white;
+            width: 44px;
+            height: 44px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 24px;
+        }
+
+        .menu {
+            position: fixed;
+            top: 0;
+            left: -300px;
+            width: 280px;
+            height: 100vh;
+            background: white;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.3);
+            z-index: 1001;
+            transition: left 0.3s;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .menu.open {
+            left: 0;
+        }
+
+        .menu h3 {
+            margin: 20px 0 10px 0;
+            font-size: 16px;
+            color: #374151;
+        }
+
+        .menu-item {
+            padding: 12px;
+            background: #f3f4f6;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .menu-item:active {
+            background: #e5e7eb;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.5);
+            z-index: 999;
+            display: none;
+        }
+
+        .overlay.show {
+            display: block;
+        }
+
+        .stats {
+            font-size: 12px;
+            color: #6b7280;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    
+    <div class="gps-status">
+        <div class="gps-indicator" id="gpsIndicator"></div>
+        <span id="gpsText">GPS待機中...</span>
+    </div>
+
+    <div class="menu-btn" onclick="toggleMenu()">☰</div>
+    
+    <div class="overlay" id="overlay" onclick="toggleMenu()"></div>
+    
+    <div class="menu" id="menu">
+        <h2 style="margin-bottom: 20px;">信号機トラッカー</h2>
+        
+        <h3>統計情報</h3>
+        <div class="stats" id="stats">
+            登録信号機: 0箇所<br>
+            記録データ: 0件
+        </div>
+        
+        <h3>データ管理</h3>
+        <div class="menu-item" onclick="exportData()">📤 データをエクスポート</div>
+        <div class="menu-item" onclick="importData()">📥 データをインポート</div>
+        <div class="menu-item" onclick="clearAllData()">🗑️ 全データを削除</div>
+        
+        <h3>信号機管理</h3>
+        <div class="menu-item" onclick="showLightsList()">📍 信号機一覧</div>
+        
+        <h3>使い方</h3>
+        <div style="font-size: 13px; color: #6b7280; line-height: 1.6; margin-top: 10px;">
+            <strong>記録モード:</strong><br>
+            信号機地点で信号の色をタップして記録<br><br>
+            <strong>表示モード:</strong><br>
+            過去のデータから予測される信号状態を表示
+        </div>
+    </div>
+
+    <div class="control-panel">
+        <div class="mode-switch">
+            <button class="mode-btn active" id="recordBtn" onclick="setMode('record')">記録モード</button>
+            <button class="mode-btn" id="viewBtn" onclick="setMode('view')">表示モード</button>
+        </div>
+        
+        <div id="recordPanel">
+            <div class="status-indicator">
+                <button class="status-btn green" onclick="recordLight('green')">青</button>
+                <button class="status-btn yellow" onclick="recordLight('yellow')">黄</button>
+                <button class="status-btn red" onclick="recordLight('red')">赤</button>
+            </div>
+            <div class="info-text" id="recordInfo">信号機に近づいたら色をタップ</div>
+        </div>
+        
+        <div id="viewPanel" style="display: none;">
+            <div class="info-text">
+                現在時刻の予測信号状態を表示中<br>
+                <span id="nearestLight">最寄りの信号機を検索中...</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // アプリケーション状態
+        let map;
+        let currentPosition = null;
+        let watchId = null;
+        let mode = 'record';
+        let trafficLights = [];
+        let records = [];
+        let markers = {};
+        let currentPositionMarker = null;
+
+        // 初期化
+        function init() {
+            // 地図の初期化（東京駅を中心に）
+            map = L.map('map').setView([35.6812, 139.7671], 15);
+            
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            // データ読み込み
+            loadData();
+            
+            // GPS開始
+            startGPS();
+            
+            // 統計更新
+            updateStats();
+            
+            // 定期的に表示を更新
+            setInterval(updateDisplay, 1000);
+        }
+
+        // GPS追跡開始
+        function startGPS() {
+            if (navigator.geolocation) {
+                watchId = navigator.geolocation.watchPosition(
+                    position => {
+                        currentPosition = {
+                            lat: position.coords.latitude,
+                            lng: position.coords.longitude,
+                            accuracy: position.coords.accuracy
+                        };
+                        
+                        updateGPSStatus(true);
+                        updateCurrentPosition();
+                        
+                        if (mode === 'record') {
+                            checkNearbyLights();
+                        }
+                    },
+                    error => {
+                        console.error('GPS error:', error);
+                        updateGPSStatus(false);
+                    },
+                    {
+                        enableHighAccuracy: true,
+                        maximumAge: 0,
+                        timeout: 5000
+                    }
+                );
+            }
+        }
+
+        // GPS状態表示更新
+        function updateGPSStatus(active) {
+            const indicator = document.getElementById('gpsIndicator');
+            const text = document.getElementById('gpsText');
+            
+            if (active) {
+                indicator.classList.add('active');
+                text.textContent = 'GPS取得中';
+            } else {
+                indicator.classList.remove('active');
+                text.textContent = 'GPS未取得';
+            }
+        }
+
+        // 現在位置マーカー更新
+        function updateCurrentPosition() {
+            if (!currentPosition) return;
+            
+            if (currentPositionMarker) {
+                map.removeLayer(currentPositionMarker);
+            }
+            
+            const icon = L.divIcon({
+                className: 'current-position',
+                html: '<div style="width:16px;height:16px;background:#3b82f6;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,0.3);"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+            });
+            
+            currentPositionMarker = L.marker([currentPosition.lat, currentPosition.lng], { icon }).addTo(map);
+        }
+
+        // 近くの信号機チェック
+        function checkNearbyLights() {
+            if (!currentPosition) return;
+            
+            const threshold = 30; // 30メートル以内
+            let nearestLight = null;
+            let minDistance = Infinity;
+            
+            trafficLights.forEach(light => {
+                const distance = getDistance(
+                    currentPosition.lat, currentPosition.lng,
+                    light.lat, light.lng
+                );
+                
+                if (distance < threshold && distance < minDistance) {
+                    minDistance = distance;
+                    nearestLight = light;
+                }
+            });
+            
+            const infoText = document.getElementById('recordInfo');
+            if (nearestLight) {
+                infoText.innerHTML = `信号機 #${nearestLight.id}<br>距離: ${Math.round(minDistance)}m`;
+            } else {
+                infoText.textContent = '信号機に近づいたら色をタップ';
+            }
+        }
+
+        // 信号状態を記録
+        function recordLight(color) {
+            if (!currentPosition) {
+                alert('GPS位置を取得できません');
+                return;
+            }
+            
+            const threshold = 50; // 50メートル以内
+            let nearestLight = null;
+            let minDistance = Infinity;
+            
+            // 既存の信号機で最も近いものを探す
+            trafficLights.forEach(light => {
+                const distance = getDistance(
+                    currentPosition.lat, currentPosition.lng,
+                    light.lat, light.lng
+                );
+                
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    nearestLight = light;
+                }
+            });
+            
+            // 近くに信号機がない場合は新規作成
+            if (!nearestLight || minDistance > threshold) {
+                const newId = Date.now();
+                nearestLight = {
+                    id: newId,
+                    lat: currentPosition.lat,
+                    lng: currentPosition.lng,
+                    name: `信号機 #${trafficLights.length + 1}`
+                };
+                trafficLights.push(nearestLight);
+                addMarker(nearestLight);
+            }
+            
+            // 記録を追加
+            const record = {
+                lightId: nearestLight.id,
+                color: color,
+                timestamp: Date.now(),
+                time: new Date().toLocaleTimeString('ja-JP'),
+                dayOfWeek: new Date().getDay(),
+                hour: new Date().getHours(),
+                minute: new Date().getMinutes()
+            };
+            
+            records.push(record);
+            saveData();
+            updateStats();
+            updateMarker(nearestLight.id);
+            
+            // フィードバック
+            const infoText = document.getElementById('recordInfo');
+            infoText.innerHTML = `✓ 記録しました<br>${nearestLight.name} - ${getColorName(color)}`;
+            
+            setTimeout(() => {
+                if (mode === 'record') {
+                    checkNearbyLights();
+                }
+            }, 2000);
+        }
+
+        // マーカー追加
+        function addMarker(light) {
+            const color = getPredictedColor(light.id);
+            
+            const icon = L.divIcon({
+                className: 'traffic-light-marker',
+                html: `<div class="light-marker ${color}">${trafficLights.findIndex(l => l.id === light.id) + 1}</div>`,
+                iconSize: [40, 40],
+                iconAnchor: [20, 20]
+            });
+            
+            const marker = L.marker([light.lat, light.lng], { icon }).addTo(map);
+            
+            marker.on('click', () => {
+                showLightDetails(light.id);
+            });
+            
+            markers[light.id] = marker;
+        }
+
+        // マーカー更新
+        function updateMarker(lightId) {
+            const light = trafficLights.find(l => l.id === lightId);
+            if (!light) return;
+            
+            if (markers[lightId]) {
+                map.removeLayer(markers[lightId]);
+            }
+            
+            addMarker(light);
+        }
+
+        // 予測される信号色を取得
+        function getPredictedColor(lightId) {
+            const now = new Date();
+            const currentHour = now.getHours();
+            const currentMinute = now.getMinutes();
+            const currentDayOfWeek = now.getDay();
+            
+            // この信号機の過去データを取得
+            const lightRecords = records.filter(r => r.lightId === lightId);
+            
+            if (lightRecords.length === 0) return 'unknown';
+            
+            // 同じ曜日・同じ時間帯のデータを優先
+            const similarRecords = lightRecords.filter(r => {
+                const timeDiff = Math.abs((r.hour * 60 + r.minute) - (currentHour * 60 + currentMinute));
+                const dayMatch = r.dayOfWeek === currentDayOfWeek;
+                return timeDiff <= 15 && dayMatch; // 15分以内かつ同じ曜日
+            });
+            
+            if (similarRecords.length > 0) {
+                // 最も多い色を返す
+                const colorCounts = {};
+                similarRecords.forEach(r => {
+                    colorCounts[r.color] = (colorCounts[r.color] || 0) + 1;
+                });
+                
+                return Object.keys(colorCounts).reduce((a, b) => 
+                    colorCounts[a] > colorCounts[b] ? a : b
+                );
+            }
+            
+            // 時間帯のみマッチ
+            const timeRecords = lightRecords.filter(r => {
+                const timeDiff = Math.abs((r.hour * 60 + r.minute) - (currentHour * 60 + currentMinute));
+                return timeDiff <= 30; // 30分以内
+            });
+            
+            if (timeRecords.length > 0) {
+                const colorCounts = {};
+                timeRecords.forEach(r => {
+                    colorCounts[r.color] = (colorCounts[r.color] || 0) + 1;
+                });
+                
+                return Object.keys(colorCounts).reduce((a, b) => 
+                    colorCounts[a] > colorCounts[b] ? a : b
+                );
+            }
+            
+            // 最新のデータを返す
+            const latest = lightRecords[lightRecords.length - 1];
+            return latest.color;
+        }
+
+        // 信号機詳細表示
+        function showLightDetails(lightId) {
+            const light = trafficLights.find(l => l.id === lightId);
+            const lightRecords = records.filter(r => r.lightId === lightId);
+            
+            let details = `${light.name}\n`;
+            details += `記録数: ${lightRecords.length}件\n\n`;
+            details += `最近の記録:\n`;
+            
+            lightRecords.slice(-5).reverse().forEach(r => {
+                details += `${r.time} - ${getColorName(r.color)}\n`;
+            });
+            
+            alert(details);
+        }
+
+        // 表示更新
+        function updateDisplay() {
+            if (mode === 'view') {
+                // 全マーカーを更新
+                trafficLights.forEach(light => {
+                    updateMarker(light.id);
+                });
+                
+                // 最寄りの信号機情報を更新
+                if (currentPosition) {
+                    let nearest = null;
+                    let minDist = Infinity;
+                    
+                    trafficLights.forEach(light => {
+                        const dist = getDistance(
+                            currentPosition.lat, currentPosition.lng,
+                            light.lat, light.lng
+                        );
+                        if (dist < minDist) {
+                            minDist = dist;
+                            nearest = light;
+                        }
+                    });
+                    
+                    if (nearest) {
+                        const color = getPredictedColor(nearest.id);
+                        const colorName = getColorName(color);
+                        document.getElementById('nearestLight').innerHTML = 
+                            `${nearest.name}: <strong>${colorName}</strong> (${Math.round(minDist)}m)`;
+                    }
+                }
+            }
+        }
+
+        // モード切替
+        function setMode(newMode) {
+            mode = newMode;
+            
+            document.getElementById('recordBtn').classList.toggle('active', mode === 'record');
+            document.getElementById('viewBtn').classList.toggle('active', mode === 'view');
+            
+            document.getElementById('recordPanel').style.display = mode === 'record' ? 'block' : 'none';
+            document.getElementById('viewPanel').style.display = mode === 'view' ? 'block' : 'none';
+            
+            // 表示を更新
+            trafficLights.forEach(light => updateMarker(light.id));
+        }
+
+        // 距離計算（メートル）
+        function getDistance(lat1, lng1, lat2, lng2) {
+            const R = 6371000; // 地球の半径（メートル）
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLng = (lng2 - lng1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                     Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                     Math.sin(dLng/2) * Math.sin(dLng/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // 色名取得
+        function getColorName(color) {
+            const names = { green: '青', yellow: '黄', red: '赤', unknown: '不明' };
+            return names[color] || color;
+        }
+
+        // データ保存
+        function saveData() {
+            localStorage.setItem('trafficLights', JSON.stringify(trafficLights));
+            localStorage.setItem('records', JSON.stringify(records));
+        }
+
+        // データ読み込み
+        function loadData() {
+            const lightsData = localStorage.getItem('trafficLights');
+            const recordsData = localStorage.getItem('records');
+            
+            if (lightsData) {
+                trafficLights = JSON.parse(lightsData);
+                trafficLights.forEach(light => addMarker(light));
+            }
+            
+            if (recordsData) {
+                records = JSON.parse(recordsData);
+            }
+        }
+
+        // 統計更新
+        function updateStats() {
+            document.getElementById('stats').innerHTML = 
+                `登録信号機: ${trafficLights.length}箇所<br>記録データ: ${records.length}件`;
+        }
+
+        // メニュー開閉
+        function toggleMenu() {
+            const menu = document.getElementById('menu');
+            const overlay = document.getElementById('overlay');
+            menu.classList.toggle('open');
+            overlay.classList.toggle('show');
+        }
+
+        // データエクスポート
+        function exportData() {
+            const data = {
+                trafficLights: trafficLights,
+                records: records,
+                exportDate: new Date().toISOString()
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `traffic-light-data-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            alert('データをエクスポートしました');
+        }
+
+        // データインポート
+        function importData() {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = 'application/json';
+            
+            input.onchange = e => {
+                const file = e.target.files[0];
+                const reader = new FileReader();
+                
+                reader.onload = event => {
+                    try {
+                        const data = JSON.parse(event.target.result);
+                        trafficLights = data.trafficLights || [];
+                        records = data.records || [];
+                        
+                        // マーカーを再作成
+                        Object.values(markers).forEach(m => map.removeLayer(m));
+                        markers = {};
+                        trafficLights.forEach(light => addMarker(light));
+                        
+                        saveData();
+                        updateStats();
+                        alert('データをインポートしました');
+                    } catch (err) {
+                        alert('データの読み込みに失敗しました');
+                    }
+                };
+                
+                reader.readAsText(file);
+            };
+            
+            input.click();
+        }
+
+        // 全データ削除
+        function clearAllData() {
+            if (confirm('すべてのデータを削除しますか？\nこの操作は取り消せません。')) {
+                trafficLights = [];
+                records = [];
+                Object.values(markers).forEach(m => map.removeLayer(m));
+                markers = {};
+                saveData();
+                updateStats();
+                alert('すべてのデータを削除しました');
+            }
+        }
+
+        // 信号機一覧表示
+        function showLightsList() {
+            if (trafficLights.length === 0) {
+                alert('登録されている信号機がありません');
+                return;
+            }
+            
+            let list = '登録信号機一覧:\n\n';
+            trafficLights.forEach((light, index) => {
+                const count = records.filter(r => r.lightId === light.id).length;
+                list += `${index + 1}. ${light.name} (記録: ${count}件)\n`;
+            });
+            
+            alert(list);
+        }
+
+        // ページ読み込み時に初期化
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
